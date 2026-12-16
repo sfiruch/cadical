@@ -591,6 +591,9 @@ int Solver::declare_one_more_variable () {
   REQUIRE_VALID_OR_SOLVING_STATE ();
   if (state () != SOLVING)
     transition_to_steady_state ();
+  if (state () == SOLVING && external->propagator)
+    // propagator more probably declares only used things
+    external->reset_extended ();
   int new_max_var = external->max_var + 1;
   external->init (new_max_var);
   LOG_API_CALL_END ("declare_var");
@@ -1244,7 +1247,8 @@ void Solver::connect_external_propagator (ExternalPropagator *propagator) {
   REQUIRE (!external->propagator,
            "can not connect more than one propagator");
 
-  transition_to_steady_state ();
+  if (state () != CONFIGURING)
+    transition_to_steady_state ();
   external->propagator = propagator;
 #ifndef NTRACING
   external->trace_api_file = trace_api_file;
@@ -1279,6 +1283,9 @@ void Solver::add_observed_var (int idx) {
   REQUIRE_VALID_MOLTEN_LIT (idx);
   REQUIRE (external->propagator,
            "can not observe variables without a connected propagator");
+  REQUIRE (
+      internal->observe_change_allowed,
+      "not allowed to observe new variable in that state of the solver.");
   REQUIRE (abs (idx) > external->max_var ||
                (!external->marked (external->witness, abs (idx)) &&
                 !external->marked (external->witness, -abs (idx))),
@@ -1295,6 +1302,9 @@ void Solver::remove_observed_var (int idx) {
   REQUIRE_VALID_LIT (idx);
   REQUIRE (external->propagator,
            "can not unobserve variables without a connected propagator");
+  REQUIRE (
+      internal->observe_change_allowed,
+      "not allowed to unobserve variables in that state of the solver.");
   REQUIRE (!internal->level || external->fixed (idx) ||
                !external->observed (idx) || !external->current_val (idx) ||
                !internal->conflict,
@@ -1311,6 +1321,9 @@ void Solver::reset_observed_vars () {
   REQUIRE (
       external->propagator,
       "can not reset observed variables without a connected propagator");
+  REQUIRE (
+      internal->observe_change_allowed,
+      "not allowed to unobserve variables in that state of the solver.");
   if (state () != SOLVING)
     transition_to_steady_state ();
   external->reset_observed_vars ();
@@ -1389,7 +1402,11 @@ bool Solver::trace_proof (FILE *external_file, const char *name) {
   File *internal_file = File::write (internal, external_file, name);
   bool res = (internal_file != 0);
   DeferDeletePtr<File> delete_file ((File *) internal_file);
-  internal->trace (internal_file);
+  if (res)
+    internal->trace (internal_file);
+  else
+    WARNING ("failed to open '%s' to trace PROOF", name);
+
   delete_file.release ();
   LOG_API_CALL_RETURNS ("trace_proof", name, res);
   return res;
@@ -1408,7 +1425,10 @@ bool Solver::trace_proof (const char *path) {
   File *internal_file = File::write (internal, path);
   bool res = (internal_file != 0);
   DeferDeletePtr<File> delete_file ((File *) internal_file);
-  internal->trace (internal_file);
+  if (res)
+    internal->trace (internal_file);
+  else
+    WARNING ("failed to open '%s' to trace PROOF", path);
   delete_file.release ();
   LOG_API_CALL_RETURNS ("trace_proof", path, res);
   return res;
@@ -1796,6 +1816,7 @@ void Solver::force_backtrack (int new_level) {
            "the target level of a forced backtrack must be smaller than "
            "the current decision level.");
   external->force_backtrack (new_level);
+  LOG_API_CALL_END ("force_backtrack", new_level);
 }
 
 bool Solver::is_witness (int lit) {
@@ -1826,6 +1847,18 @@ bool Solver::force_unassign (int lit) {
 }
 
 /*------------------------------------------------------------------------*/
+bool Solver::traverse_model (ModelIterator &it) const {
+  TRACE (traverse_model, "traverse_model");
+  REQUIRE_VALID_STATE ();
+  REQUIRE (state () == SATISFIED,
+           "can only traverse model in satisfied state");
+  if (!external->extended)
+    external->extend ();
+  external->conclude_sat ();
+  bool res = external->traverse_model (it);
+  LOG_API_CALL_RETURNS ("traverse_model", res);
+  return res;
+}
 
 bool Solver::traverse_clauses (ClauseIterator &it) const {
   TRACE (traverse_clauses, "traverse_clauses");

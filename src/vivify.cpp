@@ -202,8 +202,7 @@ bool Internal::vivify_propagate (int64_t &ticks) {
       const int lit = -trail[propagated2++];
       LOG ("vivify propagating %d over binary clauses", -lit);
       const Watches &ws = watches (lit);
-      ticks +=
-          1 + cache_lines (ws.size (), sizeof (const_watch_iterator *));
+      ticks += 1 + cache_lines (ws);
       for (const auto &w : ws) {
         if (!w.binary ())
           continue;
@@ -225,7 +224,7 @@ bool Internal::vivify_propagate (int64_t &ticks) {
       Watches &ws = watches (lit);
       const auto eow = ws.end ();
       auto i = ws.begin ();
-      ticks += 1 + cache_lines (ws.size (), sizeof (*i));
+      ticks += 1 + cache_lines (ws);
       auto j = ws.begin ();
       while (i != eow) {
         const Watch w = *j++ = *i++;
@@ -379,7 +378,7 @@ struct vivify_flush_smaller {
 
 void Internal::flush_vivification_schedule (std::vector<Clause *> &schedule,
                                             int64_t &ticks) {
-  ticks += 1 + 3 * cache_lines (schedule.size (), sizeof (Clause *));
+  ticks += 1 + 3 * cache_lines (schedule);
   // we cannot use msort here, as we cannot calculate a score
   stable_sort (schedule.begin (), schedule.end (), vivify_flush_smaller ());
   const auto end = schedule.end ();
@@ -592,7 +591,8 @@ void Internal::vivify_analyze (Clause *start, bool &subsumes,
   while (i >= 0) {
     if (reason) {
       redundant = (redundant || reason->redundant);
-      subsumes = (start != reason && reason->size <= start->size);
+      // subsumes = (start != reason && reason->size <= start->size);
+      subsumes = (reason != candidate);
       LOG (reason, "resolving on %d with", uip);
       for (auto other : *reason) {
         const Var v = var (other);
@@ -1225,7 +1225,7 @@ void Internal::vivify_build_lrat (
     int lit, Clause *reason,
     std::vector<std::tuple<int, Clause *, bool>> &stack) {
   assert (stack.empty ());
-  stack.push_back ({lit, reason, false});
+  stack.emplace_back (lit, reason, false);
   while (!stack.empty ()) {
     int lit;
     Clause *reason;
@@ -1247,7 +1247,7 @@ void Internal::vivify_build_lrat (
       }
       continue;
     } else
-      stack.push_back ({lit, reason, true});
+      stack.emplace_back (lit, reason, true);
     for (const auto &other : *reason) {
       if (other == lit)
         continue;
@@ -1264,7 +1264,7 @@ void Internal::vivify_build_lrat (
       }
       if (v.reason) { // recursive justification
         LOG ("VIVIFY LRAT pushing %d", other);
-        stack.push_back ({other, v.reason, false});
+        stack.emplace_back (other, v.reason, false);
       }
     }
   }
@@ -1433,7 +1433,7 @@ void Internal::vivify_initialize (Vivifier &vivifier, int64_t &ticks) {
     clear_watches ();
     for (auto &sched : vivifier.schedules) {
       // approximation for schedule
-      ticks += 1 + cache_lines (sched.size (), sizeof (Clause *));
+      ticks += 1 + cache_lines (sched);
       for (const auto &c : sched) {
         // Literals in scheduled clauses are sorted with their highest score
         // literals first (as explained above in the example at '@2').  This
@@ -1450,7 +1450,7 @@ void Internal::vivify_initialize (Vivifier &vivifier, int64_t &ticks) {
       flush_vivification_schedule (sched, ticks);
     }
     // approximation for schedule
-    //    ticks += 1 + cache_lines (clauses.size (), sizeof (Clause *));
+    //    ticks += 1 + cache_lines (clauses);
     connect_watches (); // watch all relevant clauses
   }
   vivify_propagate (ticks);

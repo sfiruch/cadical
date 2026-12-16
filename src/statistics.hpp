@@ -15,7 +15,6 @@
   STATISTIC (api_declare_vars,                         4, NOTHING, 0, 0) \
   STATISTIC (api_resize,                               4, NOTHING, 0, 0) \
   STATISTIC (api_set,                                  4, NOTHING, 0, 0) \
-  STATISTIC (api_set_long_option,                      4, NOTHING, 0, 0) \
   STATISTIC (api_optimize,                             4, NOTHING, 0, 0) \
   STATISTIC (api_limit,                                4, NOTHING, 0, 0) \
   STATISTIC (api_configure,                            4, NOTHING, 0, 0) \
@@ -67,13 +66,13 @@
   STATISTIC (api_force_backtrack,                      4, NOTHING, 0, 0) \
   STATISTIC (api_is_witness,                           4, NOTHING, 0, 0) \
   STATISTIC (api_force_unassign,                       4, NOTHING, 0, 0) \
-  STATISTIC (api_read_dimacs,                          4, NOTHING, 0, 0) \
   STATISTIC (api_read_solution,                        4, NOTHING, 0, 0) \
   STATISTIC (api_write_dimacs,                         4, NOTHING, 0, 0) \
   STATISTIC (api_write_extension,                      4, NOTHING, 0, 0) \
   STATISTIC (api_copy,                                 4, NOTHING, 0, 0) \
   STATISTIC (api_traverse_clauses,                     4, NOTHING, 0, 0) \
   STATISTIC (api_traverse_constraint,                  4, NOTHING, 0, 0) \
+  STATISTIC (api_traverse_model,                       4, NOTHING, 0, 0) \
   STATISTIC (api_traverse_witness_forward,             4, NOTHING, 0, 0) \
   STATISTIC (api_traverse_witness_backward,            4, NOTHING, 0, 0) \
 
@@ -190,6 +189,7 @@
   STATISTIC (eliminate_tried_res,    2, relative, "per", eliminate_tried) \
   STATISTIC (eliminate_xor,          2, percent, "%", eliminate_gates) \
   STATISTIC (eliminations,           1, INTERVAL, "", interval) \
+  STATISTIC (enlarge,                3, NOTHING, 0, 0) \
   STATISTIC (extensions,             1, percent, "%", searches) \
   STATISTIC (extended,               1, relative, "per", weakened) \
   STATISTIC (extend_clause_blocked,  2, relative, "per", weakened) \

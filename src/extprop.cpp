@@ -154,6 +154,8 @@ void Internal::remove_observed_var (int ilit) {
 // Supposed to be used only by mobical.
 //
 bool Internal::observed (int ilit) const {
+  if ((size_t) vidx (ilit) >= relevanttab.size ())
+    return false;
   assert ((size_t) vidx (ilit) < relevanttab.size ());
   return relevanttab[vidx (ilit)] > 0;
 }
@@ -223,14 +225,18 @@ void Internal::renotify_full_trail_between_trail_pos (
   if (start_new_level) {
     if (assigned.size ()) {
       LOG_INTERACTION_FOR (notify_assignment_batch, (int) assigned.size ());
+      observe_change_allowed = false;
       external->propagator->notify_assignment (assigned);
+      observe_change_allowed = true;
       LOG_INTERACTION_END_FOR (notify_assignment_batch,
                                (int) assigned.size ());
     }
     assigned.clear ();
     notified_level++;
     LOG_INTERACTION_FOR (notify_new_decision_level, notified_level);
+    observe_change_allowed = false;
     external->propagator->notify_new_decision_level ();
+    observe_change_allowed = true;
     LOG_INTERACTION_END_FOR (notify_new_decision_level, notified_level);
   }
   for (; j < end_level; ++j) {
@@ -257,7 +263,9 @@ void Internal::renotify_full_trail_between_trail_pos (
 
   if (assigned.size ()) {
     LOG_INTERACTION_FOR (notify_assignment_batch, (int) assigned.size ());
+    observe_change_allowed = false;
     external->propagator->notify_assignment (assigned);
+    observe_change_allowed = true;
     LOG_INTERACTION_END_FOR (notify_assignment_batch,
                              (int) assigned.size ());
   }
@@ -1131,16 +1139,12 @@ bool Internal::external_check_solution () {
       break;
     LOG ("Final check by external propagator is invoked.");
     stats.up_cb_check_model++;
-    external->reset_extended ();
-    external->extend ();
-
-    assert (notify_model_trail.empty ());
 
     // Here the variables must be filtered by external->is_observed,
     // because fixed variables are internally not necessarily observed
     // anymore.
     if (trail_changed) {
-
+      notify_model_trail.clear ();
       external->reset_extended ();
       external->extend ();
       // printf ("trail changed %b\n", trail_changed);
@@ -1170,16 +1174,18 @@ bool Internal::external_check_solution () {
     bool is_consistent =
         external->propagator->cb_check_found_model (notify_model_trail);
     LOG_INTERACTION_RETURN (cb_check_found_model, is_consistent);
-    notify_model_trail.clear ();
+    // We do not delete the model, in case the trail does not change, we
+    // need to re-send it to the propagator
+    // notify_model_trail.clear ();
     stats.up_cb++;
     forced_backt_allowed = false;
 
     if (num_assigned != assigned || level != level_before ||
         propagated < trail.size ()) {
       // In case an external forced backtracking was performed, the CDCL
-      // loop needs to continue withouth further checks of the model.
+      // loop needs to continue without further checks of the model.
       trail_changed = true;
-      return !conflict;
+      return false;
     }
 
     if (is_consistent) {
@@ -1200,9 +1206,8 @@ bool Internal::external_check_solution () {
       level_before = level;
       assigned = num_assigned;
       add_external_clause (0);
-      bool trail_changed =
-          (num_assigned != assigned || level != level_before ||
-           propagated < trail.size ());
+      trail_changed = (num_assigned != assigned || level != level_before ||
+                       propagated < trail.size ());
       added_new_clauses = true;
       // printf ("trail changed %b\n", trail_changed);
 
@@ -1243,7 +1248,7 @@ bool Internal::external_check_solution () {
     }
   }
 
-  return !conflict;
+  return false;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1253,7 +1258,6 @@ bool Internal::external_check_solution () {
 void Internal::notify_assignments () {
   if (!external_prop || external_prop_is_lazy || private_steps)
     return;
-
   const size_t end_of_trail = trail.size ();
 
   if (notified >= end_of_trail)
@@ -1284,7 +1288,9 @@ void Internal::notify_assignments () {
   if (!notification_trail.empty ()) {
     LOG_INTERACTION_FOR (notify_assignment_batch,
                          (int) notification_trail.size ());
+    observe_change_allowed = false;
     external->propagator->notify_assignment (notification_trail);
+    observe_change_allowed = true;
     LOG_INTERACTION_END_FOR (notify_assignment_batch,
                              (int) notification_trail.size ());
     notification_trail.clear ();
@@ -1297,6 +1303,8 @@ void Internal::notify_assignments () {
 void Internal::connect_propagator () {
   if (level)
     backtrack_without_updating_phases ();
+  if (relevanttab.size () < vsize)
+    enlarge_zero (relevanttab, vsize);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1309,7 +1317,9 @@ void Internal::notify_decision () {
   notify_assignments ();
   notified_level = level;
   LOG_INTERACTION_FOR (notify_new_decision_level, level);
+  observe_change_allowed = false;
   external->propagator->notify_new_decision_level ();
+  observe_change_allowed = true;
   LOG_INTERACTION_END_FOR (notify_new_decision_level, level);
 }
 
@@ -1322,7 +1332,9 @@ void Internal::notify_backtrack (size_t new_level) {
     return;
   assert ((size_t) notified_level > new_level);
   LOG_INTERACTION_FOR (notify_backtrack, (int) new_level);
+  observe_change_allowed = false;
   external->propagator->notify_backtrack (new_level);
+  observe_change_allowed = true;
   LOG_INTERACTION_END_FOR (notify_backtrack, (int) new_level);
   notified_level = new_level;
 }

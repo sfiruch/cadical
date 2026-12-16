@@ -12,6 +12,7 @@ struct Internal;
 // We experimented with using
 //
 //  using ClauseOrBinary = std::variant <Clause*, TaggedBinary>;
+//  Which is c++17
 //
 // instead of hand-rolling our own below, but the performance cost on
 // vlsat2_144_7585.cnf.xz with a conflict limit of 2M conflicts was a
@@ -59,7 +60,7 @@ struct ClauseOrBinary {
       uintptr_t binary : 1;
       uintptr_t clause_ptr : 63; // 63 bits for clause pointer
 #endif
-      ClausePtr () : binary (0), clause_ptr (0){};
+      ClausePtr () : binary (0), clause_ptr (0) {};
     } clause;
     struct TaggedBinary {
       unsigned binary : 1;
@@ -85,7 +86,7 @@ struct ClauseOrBinary {
 
       int lit (Internal *) const;
     } b; // Must also occupy 63 bits
-    clause_or_binary () : clause (){};
+    clause_or_binary () : clause () {};
   } tagged;
 
   ClauseOrBinary () : tagged () {}

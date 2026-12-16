@@ -369,7 +369,7 @@ void Internal::compact () {
 
   // Special code for 'relevanttab'.
   //
-  if (external) {
+  if (external_prop) {
     for (auto src : vars) {
       const int dst = abs (mapper.map_lit (src));
       if (!dst)
@@ -540,6 +540,7 @@ void Internal::compact () {
   PHASE ("compact", stats.compacts,
          "new compact limit %" PRId64 " after %" PRId64 " conflicts",
          lim.compact, delta);
+  report ('<', 1);
 }
 
 } // namespace CaDiCaL

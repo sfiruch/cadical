@@ -19,7 +19,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <variant>
 
 // Less common 'C' header.
 
@@ -191,6 +190,7 @@ struct Internal {
   bool did_external_prop;     // true if ext. propagation happened
   bool external_prop_is_lazy; // true if the external propagator is lazy
   bool forced_backt_allowed;  // external propagator can force backtracking
+  bool observe_change_allowed; // external propagator can (un-)observe vars
   bool private_steps; // no notification of ext. prop during these steps
   vector<int> notification_trail; // vector used for notifying assignments
   vector<int> notify_model_trail; // vector used for check model
@@ -763,10 +763,6 @@ struct Internal {
   void search_assume_decision (int decision);
   static Clause *decision_reason;
   void assign_unit (int lit);
-  int64_t cache_lines (size_t bytes) { return (bytes + 127) / 128; }
-  int64_t cache_lines (size_t n, size_t bytes) {
-    return cache_lines (n * bytes);
-  }
   bool propagate ();
 
 #ifdef PROFILE_MODE
@@ -1417,6 +1413,7 @@ struct Internal {
   void probe_assign_decision (int lit);
   void probe_assign (int lit, int parent);
   void mark_duplicated_binary_clauses_as_garbage ();
+  void check_no_duplicate_binary ();
   int get_parent_reason_literal (int lit);
   void set_parent_reason_literal (int lit, int reason);
   void clean_probehbr_lrat ();
@@ -1714,7 +1711,7 @@ struct Internal {
     unsigned &ref = frozentab[idx];
     if (ref < UINT_MAX) {
       if (!--ref) {
-        if (relevanttab[idx]) {
+        if (external_prop && relevanttab[idx]) {
           LOG ("variable %d is observed, can not be completely molten",
                idx);
           ref++;

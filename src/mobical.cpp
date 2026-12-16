@@ -1,14 +1,3 @@
-/*------------------------------------------------------------------------*/
-/* Copyright (C) 2018-2021 Armin Biere, Johannes Kepler University Linz   */
-/* Copyright (C) 2020-2021 Mathias Fleury, Johannes Kepler University Linz*/
-/* Copyright (c) 2020-2021 Nils Froleyks, Johannes Kepler University Linz */
-/* Copyright (C) 2022-2026 Katalin Fazekas, Technical University of Vienna*/
-/* Copyright (C) 2021-2026 Armin Biere, University of Freiburg            */
-/* Copyright (C) 2021-2026 Mathias Fleury, University of Freiburg         */
-/* Copyright (C) 2023-2026 Florian Pollitt, University of Freiburg */
-/* Copyright (C) 2024-2026 Tobias Faller, University of Freiburg   */
-/*------------------------------------------------------------------------*/
-
 // Model Based Tester for the CaDiCaL SAT Solver Library.
 
 #include <climits>
@@ -65,6 +54,7 @@ static const char *USAGE =
 "\n"
 "  -L[ ]<r>          execute '<r>' runs\n"
 "  -X[ ]<r>          execute '<r>' bugs\n"
+"  -S[ ]<r>          loop shrink at most '<r>' times [default 100]\n"
 "\n"
 "Fix solver options independent of the (generated) trace content:\n"
 "\n"
@@ -146,24 +136,24 @@ static const char *USAGE =
 "Prefixes 'always' and 'never' are shortcuts for '<r>' = 1000\n"
 "and '<r>' = 0 respectively. The last bracket is the default.\n"
 "\n"
-"  --[always-,never-]generate-options[]<r> [900]\n"
-"  --[always-,never-]generate-resize[]<r> [10]\n"
-"  --[always-,never-]generate-declare_one_more_variable[]<r> [10]\n"
-"  --[always-,never-]generate-declare_more_variables[]<r> [10]\n"
-"  --[always-,never-]generate-constraint[]<r> [50]\n"
-"  --[always-,never-]generate-assume[]<r> [850]\n"
-"  --[always-,never-]generate-values[]<r> [900]\n"
-"  --[always-,never-]generate-flipped[]<r> [500]\n"
-"  --[always-,never-]generate-frozen[]<r> [500]\n"
-"  --[always-,never-]generate-failed[]<r> [950]\n"
-"  --[always-,never-]generate-phase[]<r> [950]\n"
-"  --[always-,never-]generate-conclude[]<r> [50]\n"
-"  --[always-,never-]generate-freeze[]<r> [500]\n"
-"  --[always-,never-]generate-melt[]<r> [950]\n"
-"  --[always-,never-]generate-propagator[]<r> [100]\n"
-"  --[always-,never-]generate-forces[]<r> [900]\n"
-"  --[always-,never-]generate-implied[]<r> [500]\n"
-"  --[always-,never-]generate-violate[]<r> [950]\n"
+"  --[always-,never-]generate-options[ ]<r> [900]\n"
+"  --[always-,never-]generate-resize[ ]<r> [10]\n"
+"  --[always-,never-]generate-declare_one_more_variable[ ]<r> [10]\n"
+"  --[always-,never-]generate-declare_more_variables[ ]<r> [10]\n"
+"  --[always-,never-]generate-constraint[ ]<r> [50]\n"
+"  --[always-,never-]generate-assume[ ]<r> [850]\n"
+"  --[always-,never-]generate-values[ ]<r> [900]\n"
+"  --[always-,never-]generate-flipped[ ]<r> [500]\n"
+"  --[always-,never-]generate-frozen[ ]<r> [500]\n"
+"  --[always-,never-]generate-failed[ ]<r> [950]\n"
+"  --[always-,never-]generate-phase[ ]<r> [950]\n"
+"  --[always-,never-]generate-conclude[ ]<r> [50]\n"
+"  --[always-,never-]generate-freeze[ ]<r> [500]\n"
+"  --[always-,never-]generate-melt[ ]<r> [950]\n"
+"  --[always-,never-]generate-propagator[ ]<r> [100]\n"
+"  --[always-,never-]generate-forces[ ]<r> [900]\n"
+"  --[always-,never-]generate-implied[ ]<r> [500]\n"
+"  --[always-,never-]generate-violate[ ]<r> [950]\n"
 "\n"
 "The standard mode of using the model based tester is to start it in\n"
 "random testing mode without '<input>', '<seed>' nor '<output>' option.\n"
@@ -362,7 +352,7 @@ struct Mopt {
   bool fixed;
   int &val (Mopts *);
   bool &fix (Mopts *);
-  Mopt (const char *n) : name (n), value (0), fixed (0){};
+  Mopt (const char *n) : name (n), value (0), fixed (0) {};
 };
 
 class Mopts {
@@ -601,6 +591,7 @@ enum CallType : uint64_t {
 
   TRAVERSE_CLAUSES,
   TRAVERSE_CONSTRAINT,
+  TRAVERSE_MODEL,
   TRAVERSE_WITNESSES_BACKWARD,
   TRAVERSE_WITNESSES_FORWARD,
 
@@ -613,7 +604,7 @@ enum CallType : uint64_t {
   INVALID_TYPE, // keep this last
 };
 
-// NOT_BASIC, LIT, MOCK, REPLAY, OBSERVE, AFTER, PROCESS
+// BASIC, LIT, MOCK, REPLAY, OBSERVE, AFTER, PROCESS
 // BEFORE, MATCHING, CONFIG, EXTENDMAP, CLAUSAL, ALWAYS, INIT
 // clang-format off
 #define ALL_CALL_TYPE_CASES \
@@ -681,6 +672,7 @@ enum CallType : uint64_t {
   CALL_TYPE_CASE (CLOSEPROOFTRACE            , 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) \
   CALL_TYPE_CASE (TRAVERSE_CLAUSES           , 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0) \
   CALL_TYPE_CASE (TRAVERSE_CONSTRAINT        , 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0) \
+  CALL_TYPE_CASE (TRAVERSE_MODEL             , 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0) \
   CALL_TYPE_CASE (TRAVERSE_WITNESSES_BACKWARD, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0) \
   CALL_TYPE_CASE (TRAVERSE_WITNESSES_FORWARD , 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0) \
   CALL_TYPE_CASE (READ_DIMACS                , 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0) \
@@ -795,6 +787,10 @@ struct Shared {
 #endif
 };
 
+static bool using_extend_map (CaDiCaL::Solver *s) {
+  return s->get ("factorcheck") == 2 || s->get ("factor");
+}
+
 struct ExtendMap {
   // do we need to declare variable before using them?
   bool factor_check = true;
@@ -804,6 +800,7 @@ struct ExtendMap {
   // either return the external literal from CaDiCaL, create one if
   // `declare_new_var` is one, or return any literal.
   int map_arg (Solver *s, int arg, bool declare_new_var = true) {
+    assert (using_extend_map (s));
     const int abs_arg = abs (arg);
     const int sign = arg > 0 ? 1 : -1;
     const int map_size = map.size ();
@@ -849,6 +846,7 @@ struct ExtendMap {
   // `declare_more_variable`. It is the only place in this class where we
   // use our internal knowledge of the API.
   void extend_map_by (Solver *&s, int diff) {
+    assert (using_extend_map (s));
     assert (diff >= 0);
     if (map.empty ())
       map.push_back (0); // 0 is always mapped to 0
@@ -994,6 +992,7 @@ class Mobical : public Handler {
   bool shrinking = false; // In the middle of shrinking.
   bool running = false;   // In the middle of running.
   int summary = -1;
+  size_t loop_limit = 100;
 
   int64_t time_limit = DEFAULT_TIME_LIMIT;   // in seconds, none if zero
   int64_t space_limit = DEFAULT_SPACE_LIMIT; // in MB, none if zero
@@ -1452,25 +1451,25 @@ struct Call {
 
   // extend the size of `extendmap` by `arg` new variables.
   virtual void extend_map_by (Solver *&s, ExtendMap *&extendmap, int arg) {
-    if (!mobical.donot.extend_map)
+    if (!mobical.donot.extend_map && using_extend_map (s))
       extendmap->extend_map_by (s, arg);
   }
 
   // extend the size of `extendmap` to reach size `std::abs (arg)`.
   virtual void extend_map_to (Solver *&s, ExtendMap *&extendmap) {
-    if (!mobical.donot.extend_map)
+    if (!mobical.donot.extend_map && using_extend_map (s))
       extend_map_to (s, extendmap, arg);
   }
   // extend the size of `extendmap` to reach size `std::abs (arg)`.
   virtual void extend_map_to (Solver *&s, ExtendMap *&extendmap, int arg) {
-    if (!mobical.donot.extend_map)
+    if (!mobical.donot.extend_map && using_extend_map (s))
       extendmap->extend_map_to (arg);
     (void) s;
   }
 
   virtual int map_arg (Solver *&s, ExtendMap *&extendmap,
                        bool declare_new_var = true) {
-    if (mobical.donot.extend_map)
+    if (mobical.donot.extend_map || !using_extend_map (s))
       return arg;
     if (!lit_type ())
       return arg;
@@ -1851,13 +1850,13 @@ private:
   struct Decisions {
     int lit;
     size_t delay;
-    Decisions (int l, int d) : lit (l), delay (d){};
+    Decisions (int l, int d) : lit (l), delay (d) {};
   };
 
   struct MockForce {
     int lit;
     size_t delay;
-    MockForce (int l, int d) : lit (l), delay (d){};
+    MockForce (int l, int d) : lit (l), delay (d) {};
   };
 
   struct ExternalLemma {
@@ -1958,12 +1957,12 @@ private:
   }
 
   void extend_map (int arg) {
-    if (!mobical.donot.extend_map)
+    if (!mobical.donot.extend_map && using_extend_map (s))
       extendmap->extend_map_to (arg);
   }
 
   int map_arg (int arg, bool declare_new_var = true) {
-    if (mobical.donot.extend_map)
+    if (mobical.donot.extend_map || !using_extend_map (s))
       return arg;
     return extendmap->map_arg (s, arg, declare_new_var);
   }
@@ -2214,7 +2213,7 @@ public:
         // assert (assigned--);
         // unobserve calls can lead to unobserved variables in
         // observed_trail
-        if (!s->observed (lit)) {
+        if (!s->external->observed (lit)) {
           assert (s->external->ival (abs (lit)) == lit);
           continue;
         }
@@ -2912,7 +2911,7 @@ struct DeclareMoreVariablesCall : public Call {
               s->declare_more_variables (arg);
           // check that our mapping from trace literals to external literals
           // matches the `declare_more_variables` result.
-          assert (!arg || mobical.donot.extend_map ||
+          assert (!arg || mobical.donot.extend_map ||!using_extend_map (s) ||
                   extendmap->map.back () == i);
         } catch (std::runtime_error &) {
           caught ();
@@ -2925,7 +2924,7 @@ struct DeclareMoreVariablesCall : public Call {
             s->declare_more_variables (arg);
         // check that our mapping from trace literals to external literals
         // matches the `declare_more_variables` result.
-        assert (!arg || mobical.donot.extend_map ||
+        assert (!arg || mobical.donot.extend_map ||!using_extend_map (s) ||
                 extendmap->map.back () == i);
       }
 #else
@@ -2936,7 +2935,7 @@ struct DeclareMoreVariablesCall : public Call {
           s->declare_more_variables (arg);
       // check that our mapping from trace literals to external literals
       // matches the `declare_more_variables` result.
-      assert (!arg || mobical.donot.extend_map ||
+      assert (!arg || mobical.donot.extend_map || !using_extend_map (s) ||
               extendmap->map.back () == i);
 #endif
     }
@@ -2965,7 +2964,8 @@ struct DeclareOneMoreVariableCall : public Call {
           int i =
 #endif
               s->declare_one_more_variable ();
-          assert (mobical.donot.extend_map || extendmap->map.back () == i);
+          assert (mobical.donot.extend_map ||!using_extend_map (s) ||
+              extendmap->map.back () == i);
         } catch (std::runtime_error &) {
           caught ();
         }
@@ -2975,7 +2975,8 @@ struct DeclareOneMoreVariableCall : public Call {
         int i =
 #endif
             s->declare_one_more_variable ();
-        assert (mobical.donot.extend_map || extendmap->map.back () == i);
+        assert (mobical.donot.extend_map ||!using_extend_map (s) ||
+            extendmap->map.back () == i);
       }
 #else
       extend_map_by (s, extendmap, 1);
@@ -2983,7 +2984,8 @@ struct DeclareOneMoreVariableCall : public Call {
       int i =
 #endif
           s->declare_one_more_variable ();
-      assert (mobical.donot.extend_map || extendmap->map.back () == i);
+      assert (mobical.donot.extend_map || !using_extend_map (s) ||
+              extendmap->map.back () == i);
 #endif
     }
   }
@@ -4621,6 +4623,48 @@ struct TraverseConstraintCall : public Call {
   const char *keyword () { return "traverse_constraint"; }
 };
 
+class MockModelIterator : public ModelIterator {
+public:
+  ~MockModelIterator () {}
+  bool literal (const int &) { return true; };
+};
+
+struct TraverseModelCall : public Call {
+  TraverseModelCall () : Call (TRAVERSE_MODEL) {}
+  void execute (Solver *&s, ExtendMap *&extendmap, bool delay = false) {
+    Call::execute (s, extendmap, delay);
+    if (delay) {
+      ReplayPropagator *rp =
+          static_cast<ReplayPropagator *> (get_propagator (s));
+      assert (rp);
+      rp->push_action (this);
+    } else {
+      MockModelIterator m;
+#ifdef EXCEPTIONS
+      if (catching ()) {
+        try {
+          s->traverse_model (m);
+        } catch (std::runtime_error &) {
+          caught ();
+        }
+      } else {
+#endif
+        if (!catching ())
+          res = s->traverse_model (m);
+        else if (s->state () == SATISFIED)
+          res = s->traverse_model (m);
+        else
+          caught ();
+      }
+#ifdef EXCEPTIONS
+    }
+#endif
+  }
+  void print (ostream &o) { o << keyword (); }
+  Call *copy () { return new TraverseModelCall (); }
+  const char *keyword () { return "traverse_model"; }
+};
+
 class MockWitnessIterator : public WitnessIterator {
 public:
   ~MockWitnessIterator () {}
@@ -5213,8 +5257,7 @@ public:
             Call *next_c = calls[j];
             if (next_c->type == CallType::RESET)
               break;
-            if (next_c->type == CallType::DISCONNECT &&
-                !mobical.donot.catching)
+            if (next_c->type == CallType::DISCONNECT)
               break;
             next_c->execute (solver, extendmap, true);
           }
@@ -5513,6 +5556,9 @@ Call *Trace::find_option_by_prefix (const char *name) {
   Call *res = 0;
   for (size_t i = first_option (); i < last; i++) {
     Call *c = calls[i];
+    if (c->type != CallType::SET)
+      continue;
+    assert (c->name);
     if (res && strlen (res->name) < strlen (c->name))
       continue;
     if (has_prefix (name, c->name))
@@ -5526,6 +5572,8 @@ Call *Trace::find_option_by_name (const char *name) {
   Call *res = 0;
   for (size_t i = first_option (); i < last; i++) {
     Call *c = calls[i];
+    if (c->type != CallType::SET)
+      continue;
     if (!strcmp (c->name, name))
       res = c;
   }
@@ -6096,6 +6144,8 @@ void Trace::generate_values (Random &random, int vars) {
     int lit = random.generate_bool () ? -idx : idx;
     push_back (random, new ValCall (lit, true));
   }
+  if (random.generate_double () < 0.1)
+    push_back (random, new TraverseModelCall ());
 }
 
 void Trace::generate_flipped (Random &random, int vars) {
@@ -6642,6 +6692,10 @@ void Trace::generate_violating (Random &random) {
   }
   case (CallType::TRAVERSE_CONSTRAINT): {
     push_back (new TraverseConstraintCall ());
+    break;
+  }
+  case (CallType::TRAVERSE_MODEL): {
+    push_back (new TraverseModelCall ());
     break;
   }
   case (CallType::TRAVERSE_WITNESSES_BACKWARD): {
@@ -7361,7 +7415,7 @@ int Trace::fork_and_execute () {
 
     // disable core dumps for faster delta-debugging.
 #ifndef _WIN32
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__OpenBSD__)
     rlimit limit;
     limit.rlim_cur = 0;
     limit.rlim_max = 0;
@@ -7412,6 +7466,7 @@ int Trace::fork_and_execute () {
       }
     }
 
+#ifdef RLIMIT_AS
     if (!mobical.donot.fork && mobical.space_limit) {
       struct rlimit rlim;
       if (!getrlimit (RLIMIT_AS, &rlim)) {
@@ -7419,6 +7474,7 @@ int Trace::fork_and_execute () {
         setrlimit (RLIMIT_AS, &rlim);
       }
     }
+#endif
 
     init_child_signal_handlers ();
     dup2 (1, 3);
@@ -7692,7 +7748,8 @@ bool Trace::shrink_clauses (int expected) {
       break;
     r = l + 1;
     const uint64_t same = c->type;
-    while ((c = calls[--l])->type == same && c->arg)
+    while (l && (((c = calls[--l])->type == same && c->arg) ||
+                 c->always_type ()))
       ;
     segments.push_back (Segment (++l, r));
   }
@@ -7866,20 +7923,13 @@ void Trace::add_options (int expected) {
   Trace extended;
   size_t i = 0;
   Call *c;
-  for (; i < size (); i++) {
-    c = calls[i];
-#ifdef MOBICAL_MEMORY
-    if (!(c->type == CallType::INIT || c->type == CallType::MAXALLOC))
-#else
-    if (!(c->type == CallType::INIT))
-#endif
-    {
-      continue;
-    }
+  while (i < size ()) {
+    c = calls[i++];
     extended.push_back (c->copy ());
+    if (c->type == CallType::INIT)
+      break;
   }
-  while (i < size () && (c = calls[i])->type == CallType::SET)
-    extended.push_back (c->copy ()), i++;
+  // put new options right after init
   for (Options::const_iterator it = Options::begin ();
        it != Options::end (); it++) {
     const Option &o = *it;
@@ -7891,6 +7941,7 @@ void Trace::add_options (int expected) {
       continue;
     extended.push_back (new SetCall (o.name, o.def));
   }
+  // rest of trace
   while (i < size ())
     extended.push_back (calls[i++]->copy ());
   progress ();
@@ -8213,14 +8264,16 @@ void Trace::shrink (int expected) {
     VALUES
   };
 
+  assert (!mobical.donot.shrink.atall);
   mobical.shrinking = true;
+  size_t shrink_loops = 0;
 SHRINK_AGAIN:
   if (!mobical.notified.empty ()) {
     mobical.notified.clear ();
     mobical.terminal.erase_line_if_connected_otherwise_new_line ();
   }
+  shrink_loops++;
 
-  assert (!mobical.donot.shrink.atall);
   const size_t current_size = size ();
   if (!current_size)
     return;
@@ -8251,7 +8304,7 @@ SHRINK_AGAIN:
   if (!Signal::interrupted ())
     fork_and_execute ();
   cerr << flush;
-  if (current_size != size ())
+  if (shrink_loops < mobical.loop_limit && current_size != size ())
     goto SHRINK_AGAIN;
   mobical.shrinking = false;
 }
@@ -9235,6 +9288,10 @@ void Reader::parse () {
       if (first)
         error ("additional argument '%s' to 'traverse_constraint'", first);
       c = new TraverseConstraintCall ();
+    } else if (!strcmp (keyword, "traverse_model")) {
+      if (first)
+        error ("additional argument '%s' to 'traverse_model'", first);
+      c = new TraverseModelCall ();
     } else if (!strcmp (keyword, "traverse_witnesses_forward")) {
       if (first)
         error ("additional argument '%s' to "
@@ -9449,6 +9506,7 @@ void Reader::parse () {
       new_state = CallState::ALWAYS;
       break;
 
+    case CallType::TRAVERSE_MODEL:
     case CallType::VAL:
     case CallType::FLIP:
     case CallType::FLIPPABLE:
@@ -9674,6 +9732,7 @@ int Mobical::main (int argc, char **argv) {
 
   int64_t limit = -1;
   int64_t bug_limit = -1;
+  int64_t loop_limit = -1;
   bool tracing = 0;
 
   // Error message in 'die' also uses colors.
@@ -10268,6 +10327,19 @@ int Mobical::main (int argc, char **argv) {
       if (!is_unsigned_str (argv[i] + 2) ||
           (bug_limit = atol (argv[i] + 2)) < 0)
         die ("invalid argument in '%s' (try '-h')", argv[i]);
+    } else if (!strcmp (argv[i], "-S")) {
+      if (loop_limit >= 0)
+        die ("multiple '-S' options (try '-h')");
+      if (++i == argc)
+        die ("argument to '-S' missing (try '-h')");
+      if (!is_unsigned_str (argv[i]) || (loop_limit = atol (argv[i])) < 0)
+        die ("invalid argument '%s' to '-S' (try '-h')", argv[i]);
+    } else if (argv[i][0] == '-' && argv[i][1] == 'S') {
+      if (loop_limit >= 0)
+        die ("multiple '-S' options (try '-h')");
+      if (!is_unsigned_str (argv[i] + 2) ||
+          (loop_limit = atol (argv[i] + 2)) < 0)
+        die ("invalid argument in '%s' (try '-h')", argv[i]);
     } else if (!strcmp (argv[i], "-F")) {
       if (++i == argc)
         die ("argument to '-F' missing (try '-h')");
@@ -10400,6 +10472,15 @@ int Mobical::main (int argc, char **argv) {
 
   if (!input_path && mobical.donot.extend_map)
     die ("can not use '--do-not-extend-map' without <input>");
+
+  if (mobical.donot.shrink.atall && loop_limit >= 0)
+    die ("can not combine '-S' and '--do-not-shrink'");
+
+  if (input_path && loop_limit >= 0 && !output_path)
+    die ("can not combine '-S' and input '%s' without output", input_path);
+
+  if (loop_limit >= 0)
+    mobical.loop_limit = loop_limit;
 
   /*----------------------------------------------------------------------*/
 

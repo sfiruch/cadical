@@ -14,10 +14,11 @@ Internal::Internal ()
       searching_lucky_phases (false), stable (false), reported (false),
       external_prop (false), did_external_prop (false),
       external_prop_is_lazy (true), forced_backt_allowed (false),
-      private_steps (false), out_of_order_level (-1),
-      out_of_order_trail (-1), rephased (0), vsize (0), max_var (0),
-      clause_id (0), original_id (0), reserved_ids (0), conflict_id (0),
-      saved_decisions (0), concluded (false), lrat (false), frat (false),
+      observe_change_allowed (true), private_steps (false),
+      out_of_order_level (-1), out_of_order_trail (-1), rephased (0),
+      vsize (0), max_var (0), clause_id (0), original_id (0),
+      reserved_ids (0), conflict_id (0), saved_decisions (0),
+      concluded (false), lrat (false), frat (false),
       new_binary_since_dedup (true), level (0), vals (0), score_inc (1.0),
       scores (this), conflict (0), ignore (0),
       external_reason (&external_reason_clause), newest_clause (0),
@@ -122,6 +123,7 @@ void Internal::enlarge (int new_max_var) {
   while (new_vsize <= (size_t) new_max_var)
     new_vsize *= 2;
   LOG ("enlarge internal size from %zd to new size %zd", vsize, new_vsize);
+  stats.enlarge++;
   // Ordered in the size of allocated memory (larger block first).
   if (lrat || frat)
     enlarge_zero (unit_clause_idx, 2 * new_vsize);
@@ -168,10 +170,14 @@ void Internal::reserve_vars (int new_min_vsize) {
   size_t new_vsize = vsize ? 2 * vsize : 1 + (size_t) max_var;
   while (new_vsize <= (size_t) new_min_vsize)
     new_vsize *= 2;
+  if (vsize && new_vsize == vsize) {
+    LOG ("not enlarging");
+    return;
+  }
 
-  LOG ("reserving %d new internal variables, reserved so far: %d",
-       (int) new_vsize - max_var, max_var);
-
+  LOG ("reserving %zd new internal variables, reserved so far: %d",
+       new_vsize - max_var, max_var);
+  stats.enlarge++;
   if (lrat || frat)
     enlarge_zero (unit_clause_idx, 2 * new_vsize);
   // keep this before enlarge_vals
@@ -186,7 +192,7 @@ void Internal::reserve_vars (int new_min_vsize) {
   enlarge_zero (btab, new_vsize);
   enlarge_zero (stab, new_vsize);
   enlarge_only (ftab, new_vsize);
-  if (external)
+  if (external->propagator)
     enlarge_zero (relevanttab, new_vsize);
   enlarge_only (phases.saved, new_vsize);
   enlarge_zero (marks, new_vsize);
@@ -317,16 +323,15 @@ int Internal::cdcl_loop_with_inprocessing () {
     else if (!external_propagate () || unsat) { // external propagation
       if (unsat)
         continue;
-      else
+      else if (conflict)
         analyze ();
+      else
+        assert (false);
     } else if (satisfied ()) { // found model
-      if (!external_check_solution () || unsat) {
-        if (unsat)
-          continue;
-        else
-          analyze ();
-      } else if (satisfied ())
-        res = 10;
+      if (external_check_solution ())
+        assert (satisfied ()), res = 10;
+      else if (!unsat && conflict)
+        analyze ();
     } else if (search_limits_hit ())
       break;                               // decision or conflict limit
     else if (terminated_asynchronously ()) // externally terminated
@@ -395,16 +400,15 @@ int Internal::propagate_assumptions () {
       } else if (!external_propagate () || unsat) { // external propagation
         if (unsat)
           continue;
-        else
+        else if (conflict)
           analyze ();
+        else
+          assert (false);
       } else if (satisfied ()) { // found model
-        if (!external_check_solution () || unsat) {
-          if (unsat)
-            continue;
-          else
-            analyze ();
-        } else if (satisfied ())
-          res = 10;
+        if (external_check_solution ())
+          assert (satisfied ()), res = 10;
+        else if (!unsat && conflict)
+          analyze ();
       } else if (search_limits_hit ())
         break;                               // decision or conflict limit
       else if (terminated_asynchronously ()) // externally terminated
@@ -455,7 +459,7 @@ void Internal::init_report_limits () {
 
 void Internal::init_preprocessing_limits () {
 
-  const bool incremental = lim.initialized;
+  const bool incremental = lim.preprocessing_initialized;
   if (incremental)
     LOG ("reinitializing preprocessing limits incrementally");
   else
@@ -532,6 +536,7 @@ void Internal::init_preprocessing_limits () {
 #ifndef LOGGING
   (void) mode;
 #endif
+  lim.preprocessing_initialized = true;
 }
 
 void Internal::init_search_limits () {
@@ -818,7 +823,8 @@ int Internal::preprocess (bool always) {
     return res;
   bool preprecessing_triggered = false;
 
-  if (opts.deduplicateallinit && !stats.deduplicate_rounds)
+  if (opts.deduplicateallinit && opts.deduplicate &&
+      !stats.deduplicate_rounds)
     deduplicate_all_clauses ();
   preprocess_quickly (always, preprecessing_triggered);
   for (int i = 0; i < lim.preprocessing; i++)
@@ -1398,6 +1404,7 @@ void Internal::activating_all_new_imported_literals () {
     assert (max_it != imports.end ());
     new_max_var = *max_it;
   }
+  const size_t before = vsize;
   enlarge (new_max_var);
 
   if (!opts.varprioritizefirst)
@@ -1433,6 +1440,9 @@ void Internal::activating_all_new_imported_literals () {
 
   stats.vars += imports.size ();
   imports.clear ();
+  // only call expensive debugging code logarithmic times
+  if (vsize == before)
+    return;
   check_var_stats ();
 #ifndef NDEBUG
   for (auto c : clauses) {

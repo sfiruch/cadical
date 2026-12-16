@@ -1,3 +1,21 @@
+Version 3.1.1
+-------------
+
+- Made ticks counting for 'DDFW' consistent (by removing debugging state
+  from 'DDFW_Tagged' and mapping positions to clauses in the debugging
+  build instead of embedding clauses in the tags).
+
+- Made two accidentally non-static 'citten' symbols static to finally fix
+  the clashing symbols issue when linking both to CaDiCaL and Kissat and
+  added a corresponding test.
+
+- Fixed printing of incomplete models with `modelalllits=0`.
+
+- Fixed a performance issue in `activating_all_new_imported_literals`.
+
+- Fixed some compatibility issues with different compilers/platforms.
+
+
 Version 3.1.0
 -------------
 
